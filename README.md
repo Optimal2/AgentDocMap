@@ -266,7 +266,7 @@ What the tool reads from the target:
 
 | Input | Used for | When missing |
 | --- | --- | --- |
-| `jsdoc.json` → `source.include` | Directories to scan | `src` and `server` |
+| `jsdoc.json` → `source.include` | Directories or single files to scan | Defaults `src` and `server`; a missing or unreadable explicitly configured entry warns (defaults stay silent); zero matching files fail the run before anything is written |
 | `jsdoc.json` → `source.includePattern` / `excludePattern` | File filters | `.js/.jsx/.mjs/.cjs`; excludes `node_modules`, `dist`, `docs`, `coverage`, `.git`, `.agentdocmap` |
 | `jsdoc.json` (whole file) | Passed to `jsdoc -c` | JSDoc runs recursively on the `src` and `server` directories that exist |
 | `package.json` | Name, version, description, scripts, dependencies | Project name falls back to the folder name |
@@ -281,7 +281,7 @@ agentdocmap generate --target <repo> --out <dir> [--project-name <name>]
 
 | Option | Description |
 | --- | --- |
-| `--target <path>` | Target repository root. Required. |
+| `--target <path>` | Target repository root. Required. A missing, unreadable or non-directory target fails before anything is written. |
 | `--out <path>` | Output directory. Required. |
 | `--project-name <name>` | Display name. Defaults to `package.json` `name`, then the folder name. |
 | `--generated-at <text>` | Timestamp or label written into the output. Defaults to the target's last commit date, which keeps output stable for an unchanged commit. |
@@ -376,7 +376,7 @@ vulnerability. Built-in protections, each covered by tests in `test/`:
   [Known limits](docs/ARCHITECTURE.md#known-limits-and-trade-offs));
   the filters keep such files out of the packet.
 - **Package scripts and dependency versions are redacted** before output: token/secret/password
-  assignments, `Authorization` headers, credentials in URLs and npm
+  assignments, `Authorization` headers, credentials in URLs of any scheme and npm
   `_authToken` values become `***` (`redactScript()` in
   `src/lib/mapBuilder.js`).
 - **Untrusted text is escaped** when rendered into Markdown tables and

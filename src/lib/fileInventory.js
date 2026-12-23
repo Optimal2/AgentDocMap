@@ -55,8 +55,13 @@ function isSensitiveDirectoryName(directoryName) {
   return SENSITIVE_DIRECTORY_NAMES.has(lower) || isSensitiveFileName(directoryName);
 }
 
-export async function collectSourceFiles({ targetRoot, jsdocConfig }) {
-  const includes = normalizeIncludes(jsdocConfig?.source?.include);
+export async function collectSourceFiles({ targetRoot, jsdocConfig, onWarning }) {
+  const warn = typeof onWarning === 'function' ? onWarning : defaultWarn;
+  const configuredIncludes = jsdocConfig?.source?.include;
+  const includes = normalizeIncludes(configuredIncludes);
+  // Only explicitly configured entries warn when they cannot be read. The
+  // built-in defaults (`src`, `server`) legitimately miss in many targets.
+  const explicitIncludes = Array.isArray(configuredIncludes) && configuredIncludes.length > 0;
   const includePattern = toRegex(jsdocConfig?.source?.includePattern, DEFAULT_INCLUDE_PATTERN);
   const excludePattern = toRegex(jsdocConfig?.source?.excludePattern, DEFAULT_EXCLUDE_PATTERN);
   const files = [];
@@ -67,6 +72,23 @@ export async function collectSourceFiles({ targetRoot, jsdocConfig }) {
     if (relativeInclude === '..' || relativeInclude.startsWith(`..${path.sep}`) || path.isAbsolute(relativeInclude)) {
       throw new Error(`Source include is outside the target root: ${include}`);
     }
+    const stats = await statIfExists(absolute);
+    if (!stats) {
+      if (explicitIncludes) {
+        warn(`Source include not found or unreadable: ${include}`);
+      }
+      continue;
+    }
+    if (stats.isFile()) {
+      collectFile({ targetRoot, absolute, include, includePattern, excludePattern, explicitIncludes, warn, files });
+      continue;
+    }
+    if (!stats.isDirectory()) {
+      if (explicitIncludes) {
+        warn(`Source include is not a file or directory: ${include}`);
+      }
+      continue;
+    }
     await walk(absolute, async (filePath) => {
       const relative = normalizeRelativePath(targetRoot, filePath);
       if (includePattern.test(filePath) && !excludePattern.test(`${relative}/`) && !isSensitiveRelativePath(relative)) {
@@ -76,6 +98,30 @@ export async function collectSourceFiles({ targetRoot, jsdocConfig }) {
   }
 
   return files.sort((left, right) => compareText(left.relativePath, right.relativePath));
+}
+
+function defaultWarn(message) {
+  console.warn(`AgentDocMap warning: ${message}`);
+}
+
+async function statIfExists(filePath) {
+  try {
+    return await fs.stat(filePath);
+  } catch {
+    return null;
+  }
+}
+
+function collectFile({ targetRoot, absolute, include, includePattern, excludePattern, explicitIncludes, warn, files }) {
+  const relative = normalizeRelativePath(targetRoot, absolute);
+  if (!includePattern.test(absolute) || excludePattern.test(`${relative}/`) || isSensitiveRelativePath(relative)) {
+    if (explicitIncludes) {
+      warn(`Source include matches no scanned file (pattern, exclude or sensitivity filter): ${include}`);
+    }
+    return;
+  }
+
+  files.push({ absolutePath: absolute, relativePath: relative });
 }
 
 function normalizeIncludes(value) {

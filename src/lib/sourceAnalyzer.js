@@ -100,6 +100,32 @@ async function analyzeFile({ targetRoot, sourceFile }) {
 
     if (node.type === 'ExportNamedDeclaration') {
       collectNamedExport(result, node);
+      if (node.source?.value) {
+        result.imports.push({
+          source: node.source.value,
+          specifiers: (node.specifiers || [])
+            .map((specifier) => specifier.exported?.name || specifier.exported?.value || specifier.local?.name)
+            .filter(Boolean),
+          line: node.loc?.start?.line || null,
+          kind: 'static',
+        });
+      }
+      return;
+    }
+
+    if (node.type === 'ExportAllDeclaration') {
+      result.imports.push({
+        source: node.source.value,
+        specifiers: node.exported ? [node.exported.name] : [],
+        line: node.loc?.start?.line || null,
+        kind: 'static',
+      });
+      result.exports.push({
+        name: node.exported?.name || '*',
+        kind: 'all',
+        source: node.source.value,
+        line: node.loc?.start?.line || null,
+      });
       return;
     }
 
@@ -142,8 +168,7 @@ async function analyzeFile({ targetRoot, sourceFile }) {
 
 function collectNamedExport(result, node) {
   if (node.declaration) {
-    const name = getDeclarationName(node.declaration);
-    if (name) {
+    for (const name of declarationExportNames(node.declaration)) {
       result.exports.push({
         name,
         kind: node.declaration.type.replace('Declaration', '').toLowerCase(),
@@ -161,6 +186,17 @@ function collectNamedExport(result, node) {
       line: node.loc?.start?.line || null,
     });
   }
+}
+
+function declarationExportNames(declaration) {
+  if (declaration?.type === 'VariableDeclaration') {
+    return (declaration.declarations || [])
+      .map((declarator) => (declarator.id?.type === 'Identifier' ? declarator.id.name : null))
+      .filter(Boolean);
+  }
+
+  const name = getDeclarationName(declaration);
+  return name ? [name] : [];
 }
 
 function getDeclarationName(declaration) {

@@ -295,7 +295,7 @@ function renderDependencies(map) {
     '# Dependencies',
     '',
     'This file combines package.json declarations with observed source imports.',
-    'Import counts include static `import` declarations and constant-specifier dynamic `import()` calls;',
+    'Import counts include static `import` declarations, re-exports (`export ... from`), and constant-specifier dynamic `import()` calls;',
     `the Used In column lists at most ${MAX_USAGE_FILES_DISPLAY} files and states the file total whenever it cannot be read off the cell`,
     '(more files than listed, or an import count that differs from the file count);',
     `${NO_USAGE_DATA_MARKER} means no import of the package was observed at all.`,

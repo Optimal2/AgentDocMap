@@ -329,3 +329,21 @@ test('writeAgentDocs writes redacted scripts and dependency versions to Markdown
     assert.equal(dependencies.includes('https://***@example.com/repo.tgz'), true);
   });
 });
+test('redactScript masks credentials in non-http URL schemes', () => {
+  assert.equal(
+    redactScript('pg_dump postgres://user:password@db.example.com:5432/app'),
+    'pg_dump postgres://***:***@db.example.com:5432/app',
+  );
+  assert.equal(
+    redactScript('mongosh mongodb://token@cluster.example.com/db'),
+    'mongosh mongodb://***@cluster.example.com/db',
+  );
+  assert.equal(
+    redactScript('deploy ssh://deploy@host.example.com'),
+    'deploy ssh://***@host.example.com',
+  );
+  assert.equal(
+    redactScript('DATABASE_URL=postgres://host.example.com/app'),
+    'DATABASE_URL=postgres://host.example.com/app',
+  );
+});

@@ -129,7 +129,7 @@ Arrows inside the AgentDocMap box are `import` statements in the named files.
 | `src/cli.js` | Parses `process.argv`, rejects unknown arguments, checks required options, prints two result lines, sets exit code 1 on any error. | `src/index.js` |
 | `src/index.js` | `generateAgentDocs(options)`: the only orchestration function and the programmatic entry point used by the tests. Reads the target's `package.json` and `jsdoc.json`. | every `lib/` module below except `outputGuard.js` and `projectSignals.js` |
 | `src/lib/fileInventory.js` | `collectSourceFiles()`: walks the include directories, applies the include and exclude patterns, drops sensitive file and directory names. Exports `isSensitiveFileName()`. | `fsUtils.js`, `node:fs` |
-| `src/lib/sourceAnalyzer.js` | `analyzeSources()`: parses each file and records lines, imports (static and constant-specifier dynamic), exports, declarations, leading JSDoc summary, roles and risk patterns. | `@babel/parser`, `node:fs` |
+| `src/lib/sourceAnalyzer.js` | `analyzeSources()`: parses each file and records lines, imports (static, re-export and constant-specifier dynamic), exports, declarations, leading JSDoc summary, roles and risk patterns. | `@babel/parser`, `node:fs` |
 | `src/lib/jsdocDoclets.js` | `collectJsdocDoclets()`: runs the JSDoc CLI from AgentDocMap's own `node_modules` and parses its JSON output. | `jsdoc` (as a child process), `fsUtils.js` |
 | `src/lib/gitInfo.js` | `getGitInfo()`: commit, commit date, branch and dirty flag of the target. A failing `git` call yields `null` for the corresponding field, including the dirty flag. | `git` on `PATH` |
 | `src/lib/mapBuilder.js` | `buildAgentMap()`: filters and normalizes doclets, attaches them to files, summarizes and scores files, resolves local imports, builds modules, package usage, cross-cutting signals and recommendations. `redactScript()` masks secrets in package scripts and dependency versions. | `fsUtils.js`, `fileInventory.js`, `projectSignals.js` |
@@ -233,15 +233,20 @@ Step by step:
    `Unknown argument` (`src/cli.js`).
 2. `main()` requires `--target` and `--out` and accepts only `git` or `none`
    for `--source-metadata` (`src/cli.js`).
-3. `generateAgentDocs()` resolves both paths to absolute paths and reads
-   `package.json` and `jsdoc.json` from the target root. A missing file gives
-   `null`; a file with invalid JSON throws (`readJsonIfExists()` in
-   `src/lib/fsUtils.js`).
+3. `generateAgentDocs()` requires `--target` and `--out`, fails when the
+   target is missing, unreadable or not a directory, then resolves both paths
+   to absolute paths and reads `package.json` and `jsdoc.json` from the target
+   root. A missing file gives `null`; a file with invalid JSON throws
+   (`readJsonIfExists()` in `src/lib/fsUtils.js`). A run that finds no source
+   files throws instead of writing an empty packet, so an existing packet is
+   left untouched (`src/index.js`).
 4. Git metadata is read, or replaced by four `null` values with
    `--source-metadata none` (`src/index.js`).
-5. `collectSourceFiles()` walks each include directory. A directory that
-   cannot be read is skipped silently (`walk()` in
-   `src/lib/fileInventory.js`). The result is sorted by relative path.
+5. `collectSourceFiles()` walks each include directory; an include that names
+   a single file reads that file directly. A missing or unreadable explicitly
+   configured entry warns and is skipped (the default `src` and `server`
+   entries stay silent when they legitimately miss). The result is sorted by
+   relative path (`src/lib/fileInventory.js`).
 6. `analyzeSources()` reads and parses the files one at a time
    (`src/lib/sourceAnalyzer.js`). A parse exception or recovered Babel error
    is stored in the file's `parseError` field and does not stop the run.
@@ -282,10 +287,12 @@ All steps are in `src/lib/mapBuilder.js`.
    (`module-doclet`, `leading-jsdoc`, `doclet`, `source-export`,
    `source-declaration`, `none`).
 4. **Resolve imports.** A specifier starting with `./` or `../` is a local
-   import. `resolveLocalImport()` tries the exact path, then `.js`, `.jsx`,
-   `.mjs`, `.cjs`, then `index.js` and `index.jsx`. Every other specifier is a
-   package import. Each resolved local import adds one to the target file's
-   `incomingLocalImports`.
+   import. Re-exports (`export { x } from`, `export * from`,
+   `export * as ns from`) count as imports too, so barrel files raise the
+   `incomingLocalImports` of the files they re-export. `resolveLocalImport()`
+   tries the exact path, then `.js`, `.jsx`, `.mjs`, `.cjs`, then `index.js`
+   and `index.jsx`. Every other specifier is a package import. Each resolved
+   local import adds one to the target file's `incomingLocalImports`.
 5. **Score each file** (`scoreFile()`): 80 for an entrypoint file name, 20 for
    a path under `server/`, 8 per incoming local import up to 60, 5 per export
    up to 30, 3 per doclet up to 24, and 1 per 120 lines up to 20.
@@ -295,7 +302,8 @@ All steps are in `src/lib/mapBuilder.js`.
    groups files by role and by risk pattern. The top 20 files by score become
    `importantFiles`. `buildRecommendations()` adds advisory sentences.
 7. **Redact.** `redactPackageScripts()` masks secrets in the target's package
-   scripts before they enter the map.
+   scripts before they enter the map, including credentials in URLs of any
+   scheme (`postgres://`, `mongodb://`, `ssh://`, ...).
 
 ### Flow 3: a consumer regenerates and verifies its committed packet
 
@@ -838,7 +846,7 @@ Known failure modes:
 | `Refusing to clean unsafe AgentDocMap output directory` | The `--out` name is not on the allow list. Rename it or use `--no-clean`. | `src/lib/outputGuard.js` |
 | `Refusing to clean AgentDocMap output directory because it overlaps the target repository root` | `--out` is the target root or one of its ancestors. | `src/lib/outputGuard.js` |
 | A JSON syntax error at start | The target's `package.json` or `jsdoc.json` is not valid JSON. | `readJsonIfExists()` in `src/lib/fsUtils.js` |
-| A packet with zero files and no error | The include directories do not exist in the target. Unreadable directories are skipped silently. | `walk()` in `src/lib/fileInventory.js` |
+| ``No source files found in target ... refusing to write an empty packet`` | No include entry matched a scanned file. Check `source.include` in the target's `jsdoc.json`; the warning names the unreadable entry and an existing packet is left untouched. | `src/index.js`, `src/lib/fileInventory.js` |
 | A sharing violation while replacing a packet on Windows | Close the program holding the directory or file open and run generation again. If the error names a retained backup, restore it to the output path after releasing the handle. | `writeAgentDocs()` in `src/lib/writers.js` |
 
 ## Known limits and trade-offs

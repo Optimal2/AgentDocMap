@@ -48,11 +48,11 @@ const SENSITIVE_SCRIPT_REPLACEMENTS = [
     replacement: '$1***',
   },
   {
-    pattern: /(https?:\/\/)([^:/@]+)@/gi,
+    pattern: /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^:/@]+)@/gi,
     replacement: '$1***@',
   },
   {
-    pattern: /(https?:\/\/)([^:/@]+):([^@]+)@/gi,
+    pattern: /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^:/@]+):([^@]+)@/gi,
     replacement: '$1***:***@',
   },
   {
