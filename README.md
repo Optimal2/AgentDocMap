@@ -266,7 +266,7 @@ What the tool reads from the target:
 
 | Input | Used for | When missing |
 | --- | --- | --- |
-| `jsdoc.json` → `source.include` | Directories or single files to scan | Defaults `src` and `server`; a missing or unreadable explicitly configured entry warns (defaults stay silent); zero matching files fail the run before anything is written |
+| `jsdoc.json` → `source.include` | Directories or single files to scan | Defaults `src` and `server`; a missing explicitly configured entry warns (missing defaults stay silent); a directory or file that exists but cannot be read always warns and is skipped by the inventory (JSDoc can still end the run on it); zero matching files fail the run before anything is written |
 | `jsdoc.json` → `source.includePattern` / `excludePattern` | File filters | `.js/.jsx/.mjs/.cjs`; excludes `node_modules`, `dist`, `docs`, `coverage`, `.git`, `.agentdocmap` |
 | `jsdoc.json` (whole file) | Passed to `jsdoc -c` | JSDoc runs recursively on the `src` and `server` directories that exist |
 | `package.json` | Name, version, description, scripts, dependencies | Project name falls back to the folder name |

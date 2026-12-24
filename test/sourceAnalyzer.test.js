@@ -69,6 +69,28 @@ test('analyzeSources records re-exports as imports and registers every exported 
   });
 });
 
+test('analyzeSources names exports written as string literals', async () => {
+  await withTempDir('agentdocmap-string-export-', async (targetRoot) => {
+    const absolutePath = path.join(targetRoot, 'src', 'index.js');
+    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    await fs.writeFile(
+      absolutePath,
+      "export { 'str' } from './x.js';\nexport { y as 'renamed' } from './y.js';\nexport * as 'space name' from './z.js';\nexport { 'raw' as plain } from './w.js';\n",
+      'utf8',
+    );
+
+    const { files } = await analyzeSources({
+      targetRoot,
+      sourceFiles: [{ absolutePath, relativePath: 'src/index.js' }],
+    });
+
+    const expected = ['str', 'renamed', 'space name', 'plain'];
+    assert.equal(files[0].parseError, null);
+    assert.deepEqual(files[0].exports.map((item) => item.name), expected);
+    assert.deepEqual(files[0].imports.flatMap((item) => item.specifiers), expected);
+  });
+});
+
 test('buildAgentMap counts barrel re-exports as incoming local imports', async () => {
   await withTempDir('agentdocmap-barrel-', async (targetRoot) => {
     await writeBarrelTarget(targetRoot);

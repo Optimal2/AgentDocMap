@@ -329,6 +329,22 @@ test('writeAgentDocs writes redacted scripts and dependency versions to Markdown
     assert.equal(dependencies.includes('https://***@example.com/repo.tgz'), true);
   });
 });
+test('redactScript masks URL credentials with an empty user name', () => {
+  assert.equal(
+    redactScript('redis-cli -u redis://:example-value@cache.example.com:6379/0'),
+    'redis-cli -u redis://:***@cache.example.com:6379/0',
+  );
+  assert.equal(
+    redactScript('sync redis://:first/value@a.example.com redis://:second@b.example.com'),
+    'sync redis://:***@a.example.com redis://:***@b.example.com',
+  );
+});
+
+test('redactScript keeps a port-only address before a versioned package readable', () => {
+  const script = 'wait-on http://:3000 && npx tool@1.2.3';
+  assert.equal(redactScript(script), script);
+});
+
 test('redactScript masks credentials in non-http URL schemes', () => {
   assert.equal(
     redactScript('pg_dump postgres://user:password@db.example.com:5432/app'),

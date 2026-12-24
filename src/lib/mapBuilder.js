@@ -56,6 +56,13 @@ const SENSITIVE_SCRIPT_REPLACEMENTS = [
     replacement: '$1***:***@',
   },
   {
+    // Empty user name: redis://:value@host -> redis://:***@host. Whitespace ends
+    // the match so that a port-only address (http://:3000) followed by a later
+    // `package@version` argument stays readable.
+    pattern: /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/):([^\s@]+)@/gi,
+    replacement: '$1:***@',
+  },
+  {
     pattern: /(\/\/[^/\s]+\/:_authToken=)([^\s]+)/gi,
     replacement: '$1***',
   },

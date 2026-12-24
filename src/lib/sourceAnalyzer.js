@@ -104,7 +104,7 @@ async function analyzeFile({ targetRoot, sourceFile }) {
         result.imports.push({
           source: node.source.value,
           specifiers: (node.specifiers || [])
-            .map((specifier) => specifier.exported?.name || specifier.exported?.value || specifier.local?.name)
+            .map(specifierExportName)
             .filter(Boolean),
           line: node.loc?.start?.line || null,
           kind: 'static',
@@ -116,12 +116,12 @@ async function analyzeFile({ targetRoot, sourceFile }) {
     if (node.type === 'ExportAllDeclaration') {
       result.imports.push({
         source: node.source.value,
-        specifiers: node.exported ? [node.exported.name] : [],
+        specifiers: node.exported ? [moduleExportName(node.exported)] : [],
         line: node.loc?.start?.line || null,
         kind: 'static',
       });
       result.exports.push({
-        name: node.exported?.name || '*',
+        name: moduleExportName(node.exported) ?? '*',
         kind: 'all',
         source: node.source.value,
         line: node.loc?.start?.line || null,
@@ -180,12 +180,21 @@ function collectNamedExport(result, node) {
 
   for (const specifier of node.specifiers || []) {
     result.exports.push({
-      name: specifier.exported?.name || specifier.local?.name,
+      name: specifierExportName(specifier),
       kind: 'named',
       source: node.source?.value || null,
       line: node.loc?.start?.line || null,
     });
   }
+}
+
+function specifierExportName(specifier) {
+  return moduleExportName(specifier.exported) ?? moduleExportName(specifier.local);
+}
+
+/** Name of an export specifier part: an identifier or a string literal (`export { 'a-b' } from`). */
+function moduleExportName(node) {
+  return node?.name ?? node?.value ?? null;
 }
 
 function declarationExportNames(declaration) {

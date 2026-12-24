@@ -59,8 +59,9 @@ export async function collectSourceFiles({ targetRoot, jsdocConfig, onWarning })
   const warn = typeof onWarning === 'function' ? onWarning : defaultWarn;
   const configuredIncludes = jsdocConfig?.source?.include;
   const includes = normalizeIncludes(configuredIncludes);
-  // Only explicitly configured entries warn when they cannot be read. The
+  // Only explicitly configured entries warn when they are missing. The
   // built-in defaults (`src`, `server`) legitimately miss in many targets.
+  // An entry that exists but cannot be read always warns.
   const explicitIncludes = Array.isArray(configuredIncludes) && configuredIncludes.length > 0;
   const includePattern = toRegex(jsdocConfig?.source?.includePattern, DEFAULT_INCLUDE_PATTERN);
   const excludePattern = toRegex(jsdocConfig?.source?.excludePattern, DEFAULT_EXCLUDE_PATTERN);
@@ -72,15 +73,17 @@ export async function collectSourceFiles({ targetRoot, jsdocConfig, onWarning })
     if (relativeInclude === '..' || relativeInclude.startsWith(`..${path.sep}`) || path.isAbsolute(relativeInclude)) {
       throw new Error(`Source include is outside the target root: ${include}`);
     }
-    const stats = await statIfExists(absolute);
+    const { stats, error: statError } = await statPath(absolute);
     if (!stats) {
-      if (explicitIncludes) {
+      if (!isMissingPathError(statError)) {
+        warn(`Source include could not be read (${errorLabel(statError)}): ${include}`);
+      } else if (explicitIncludes) {
         warn(`Source include not found or unreadable: ${include}`);
       }
       continue;
     }
     if (stats.isFile()) {
-      collectFile({ targetRoot, absolute, include, includePattern, excludePattern, explicitIncludes, warn, files });
+      await collectFile({ targetRoot, absolute, include, includePattern, excludePattern, explicitIncludes, warn, files });
       continue;
     }
     if (!stats.isDirectory()) {
@@ -92,8 +95,11 @@ export async function collectSourceFiles({ targetRoot, jsdocConfig, onWarning })
     await walk(absolute, async (filePath) => {
       const relative = normalizeRelativePath(targetRoot, filePath);
       if (includePattern.test(filePath) && !excludePattern.test(`${relative}/`) && !isSensitiveRelativePath(relative)) {
-        files.push({ absolutePath: filePath, relativePath: relative });
+        await addReadableFile({ absolutePath: filePath, relativePath: relative, warn, files });
       }
+    }, (directoryPath, error) => {
+      const relative = normalizeRelativePath(targetRoot, directoryPath) || '.';
+      warn(`Source directory could not be read (${errorLabel(error)}): ${relative}`);
     });
   }
 
@@ -104,15 +110,41 @@ function defaultWarn(message) {
   console.warn(`AgentDocMap warning: ${message}`);
 }
 
-async function statIfExists(filePath) {
+async function statPath(filePath) {
   try {
-    return await fs.stat(filePath);
-  } catch {
-    return null;
+    return { stats: await fs.stat(filePath), error: null };
+  } catch (error) {
+    return { stats: null, error };
   }
 }
 
-function collectFile({ targetRoot, absolute, include, includePattern, excludePattern, explicitIncludes, warn, files }) {
+function isMissingPathError(error) {
+  return error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
+}
+
+function errorLabel(error) {
+  return error?.code || 'unknown error';
+}
+
+/**
+ * Adds a file only when it can be opened, so that one unreadable file gives a
+ * warning here instead of aborting the later source analysis. The file is
+ * opened because an access check does not cover Windows permissions.
+ */
+async function addReadableFile({ absolutePath, relativePath, warn, files }) {
+  let handle;
+  try {
+    handle = await fs.open(absolutePath, 'r');
+  } catch (error) {
+    warn(`Source file could not be read (${errorLabel(error)}): ${relativePath}`);
+    return;
+  }
+
+  await handle.close();
+  files.push({ absolutePath, relativePath });
+}
+
+async function collectFile({ targetRoot, absolute, include, includePattern, excludePattern, explicitIncludes, warn, files }) {
   const relative = normalizeRelativePath(targetRoot, absolute);
   if (!includePattern.test(absolute) || excludePattern.test(`${relative}/`) || isSensitiveRelativePath(relative)) {
     if (explicitIncludes) {
@@ -121,7 +153,7 @@ function collectFile({ targetRoot, absolute, include, includePattern, excludePat
     return;
   }
 
-  files.push({ absolutePath: absolute, relativePath: relative });
+  await addReadableFile({ absolutePath: absolute, relativePath: relative, warn, files });
 }
 
 function normalizeIncludes(value) {
@@ -140,11 +172,12 @@ function toRegex(value, fallback) {
   return new RegExp(value);
 }
 
-async function walk(startPath, onFile) {
+async function walk(startPath, onFile, onUnreadableDirectory) {
   let entries;
   try {
     entries = await fs.readdir(startPath, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    onUnreadableDirectory(startPath, error);
     return;
   }
 
@@ -152,7 +185,7 @@ async function walk(startPath, onFile) {
     const fullPath = path.join(startPath, entry.name);
     if (entry.isDirectory()) {
       if (!['node_modules', 'dist', 'docs', 'coverage', '.git', '.agentdocmap'].includes(entry.name) && !isSensitiveDirectoryName(entry.name)) {
-        await walk(fullPath, onFile);
+        await walk(fullPath, onFile, onUnreadableDirectory);
       }
     } else if (entry.isFile()) {
       await onFile(fullPath);

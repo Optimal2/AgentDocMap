@@ -245,8 +245,10 @@ Step by step:
 5. `collectSourceFiles()` walks each include directory; an include that names
    a single file reads that file directly. A missing or unreadable explicitly
    configured entry warns and is skipped (the default `src` and `server`
-   entries stay silent when they legitimately miss). The result is sorted by
-   relative path (`src/lib/fileInventory.js`).
+   entries stay silent when they legitimately miss). A directory or file that
+   exists but cannot be read always warns and is skipped by the inventory;
+   JSDoc reads the same paths on its own and can still end the run in step 7.
+   The result is sorted by relative path (`src/lib/fileInventory.js`).
 6. `analyzeSources()` reads and parses the files one at a time
    (`src/lib/sourceAnalyzer.js`). A parse exception or recovered Babel error
    is stored in the file's `parseError` field and does not stop the run.

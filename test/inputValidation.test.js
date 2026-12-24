@@ -90,6 +90,82 @@ test('collectSourceFiles warns for a missing explicit include instead of skippin
   });
 });
 
+/** Makes one fs method fail with the given code for the listed paths only. */
+function failFor(t, method, code, blockedPaths) {
+  const original = fs[method];
+  t.mock.method(fs, method, async (value, ...args) => {
+    if (blockedPaths.includes(value)) {
+      throw Object.assign(new Error(`${code}: simulated ${method} failure`), { code });
+    }
+    return original.call(fs, value, ...args);
+  });
+}
+
+async function writeReadabilityTarget(targetRoot) {
+  for (const name of ['src/ok.js', 'src/sub/nested.js', 'src/locked.js', 'extra/other.js']) {
+    const filePath = path.join(targetRoot, name);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, 'export const value = 1;\n', 'utf8');
+  }
+}
+
+test('collectSourceFiles warns for directories that exist but cannot be listed', async (t) => {
+  await withTempDir('agentdocmap-readdir-', async (targetRoot) => {
+    await writeReadabilityTarget(targetRoot);
+    failFor(t, 'readdir', 'EPERM', [path.join(targetRoot, 'extra'), path.join(targetRoot, 'src', 'sub')]);
+
+    const warnings = [];
+    const files = await collectSourceFiles({
+      targetRoot,
+      jsdocConfig: { source: { include: ['extra', 'src'] } },
+      onWarning: (message) => warnings.push(message),
+    });
+
+    assert.deepEqual(files.map((file) => file.relativePath), ['src/locked.js', 'src/ok.js']);
+    assert.deepEqual(warnings, [
+      'Source directory could not be read (EPERM): extra',
+      'Source directory could not be read (EPERM): src/sub',
+    ]);
+  });
+});
+
+test('collectSourceFiles warns for a default include that exists but cannot be read', async (t) => {
+  await withTempDir('agentdocmap-stat-', async (targetRoot) => {
+    await writeReadabilityTarget(targetRoot);
+    failFor(t, 'stat', 'EACCES', [path.join(targetRoot, 'src')]);
+
+    const warnings = [];
+    const files = await collectSourceFiles({
+      targetRoot,
+      jsdocConfig: null,
+      onWarning: (message) => warnings.push(message),
+    });
+
+    assert.deepEqual(files, []);
+    assert.deepEqual(warnings, ['Source include could not be read (EACCES): src']);
+  });
+});
+
+test('collectSourceFiles skips unreadable files with a warning', async (t) => {
+  await withTempDir('agentdocmap-open-', async (targetRoot) => {
+    await writeReadabilityTarget(targetRoot);
+    failFor(t, 'open', 'EPERM', [path.join(targetRoot, 'extra', 'other.js'), path.join(targetRoot, 'src', 'locked.js')]);
+
+    const warnings = [];
+    const files = await collectSourceFiles({
+      targetRoot,
+      jsdocConfig: { source: { include: ['extra/other.js', 'src'] } },
+      onWarning: (message) => warnings.push(message),
+    });
+
+    assert.deepEqual(files.map((file) => file.relativePath), ['src/ok.js', 'src/sub/nested.js']);
+    assert.deepEqual(warnings, [
+      'Source file could not be read (EPERM): extra/other.js',
+      'Source file could not be read (EPERM): src/locked.js',
+    ]);
+  });
+});
+
 test('generateAgentDocs refuses to replace output with an empty packet', async () => {
   await withTempDir('agentdocmap-empty-', async (sandbox) => {
     const targetRoot = path.join(sandbox, 'target');
