@@ -132,15 +132,14 @@ function errorLabel(error) {
  * opened because an access check does not cover Windows permissions.
  */
 async function addReadableFile({ absolutePath, relativePath, warn, files }) {
-  let handle;
   try {
-    handle = await fs.open(absolutePath, 'r');
+    const handle = await fs.open(absolutePath, 'r');
+    await handle.close();
   } catch (error) {
     warn(`Source file could not be read (${errorLabel(error)}): ${relativePath}`);
     return;
   }
 
-  await handle.close();
   files.push({ absolutePath, relativePath });
 }
 

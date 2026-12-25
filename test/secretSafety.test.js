@@ -340,6 +340,15 @@ test('redactScript masks URL credentials with an empty user name', () => {
   );
 });
 
+test('redactScript masks a password with an unencoded at sign completely', () => {
+  assert.equal(redactScript('psql postgres://user:p@ss@db.example.com/app'), 'psql postgres://***:***@db.example.com/app');
+  assert.equal(redactScript('sync redis://:p@ss@a.example.com'), 'sync redis://:***@a.example.com');
+  assert.equal(
+    redactScript('psql postgres://user:first@db.example.com && npx tool@1.2.3'),
+    'psql postgres://***:***@db.example.com && npx tool@1.2.3',
+  );
+});
+
 test('redactScript keeps a port-only address before a versioned package readable', () => {
   const script = 'wait-on http://:3000 && npx tool@1.2.3';
   assert.equal(redactScript(script), script);
